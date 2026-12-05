@@ -4,6 +4,7 @@ import {
     FileRuleCommentData,
     generateReviewerComment,
 } from "./reviewerComment.js";
+import { reviewCountsForLabel } from "./reviews.js";
 import { File, RuleProcessed } from "./types.js";
 import core from "@actions/core";
 import github from "@actions/github";
@@ -445,13 +446,11 @@ async function run() {
                         }
                     }
                     if (
-                        rule.reviewers.includes(
-                            review.user?.login?.toLowerCase() as string,
-                        ) &&
-                        ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(
-                            review.state,
-                        ) &&
-                        review.commit_id == pull_request.head.sha
+                        reviewCountsForLabel(
+                            review,
+                            rule.reviewers,
+                            pull_request.head.sha,
+                        )
                     ) {
                         rule.label_min = rule.label_min - 1;
                     }

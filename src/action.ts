@@ -4,6 +4,7 @@ import {
     FileRuleCommentData,
     generateReviewerComment,
 } from "./reviewerComment.js";
+import { reviewCountsForLabel } from "./reviews.js";
 import { File, RuleProcessed } from "./types.js";
 import core from "@actions/core";
 import github from "@actions/github";
@@ -422,6 +423,9 @@ async function run() {
             repo: repository.name,
             pull_number,
         });
+        // Each reviewer counts once per rule towards label removal, even if
+        // they leave several reviews on the head commit.
+        const labelReviewers: Map<string, Set<string>> = new Map();
         for (const review of reviews) {
             if (review.user?.login) {
                 if (review.state == "APPROVED") {
@@ -445,15 +449,21 @@ async function run() {
                         }
                     }
                     if (
-                        rule.reviewers.includes(
-                            review.user?.login?.toLowerCase() as string,
-                        ) &&
-                        ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(
-                            review.state,
-                        ) &&
-                        review.commit_id == pull_request.head.sha
+                        reviewCountsForLabel(
+                            review,
+                            rule.reviewers,
+                            pull_request.head.sha,
+                        )
                     ) {
-                        rule.label_min = rule.label_min - 1;
+                        const login =
+                            review.user?.login?.toLowerCase() as string;
+                        const counted =
+                            labelReviewers.get(rule.name) ?? new Set<string>();
+                        if (!counted.has(login)) {
+                            counted.add(login);
+                            labelReviewers.set(rule.name, counted);
+                            rule.label_min = rule.label_min - 1;
+                        }
                     }
                     return rule;
                 });

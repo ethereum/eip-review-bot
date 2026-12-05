@@ -423,6 +423,9 @@ async function run() {
             repo: repository.name,
             pull_number,
         });
+        // Each reviewer counts once per rule towards label removal, even if
+        // they leave several reviews on the head commit.
+        const labelReviewers: Map<string, Set<string>> = new Map();
         for (const review of reviews) {
             if (review.user?.login) {
                 if (review.state == "APPROVED") {
@@ -452,7 +455,15 @@ async function run() {
                             pull_request.head.sha,
                         )
                     ) {
-                        rule.label_min = rule.label_min - 1;
+                        const login =
+                            review.user?.login?.toLowerCase() as string;
+                        const counted =
+                            labelReviewers.get(rule.name) ?? new Set<string>();
+                        if (!counted.has(login)) {
+                            counted.add(login);
+                            labelReviewers.set(rule.name, counted);
+                            rule.label_min = rule.label_min - 1;
+                        }
                     }
                     return rule;
                 });

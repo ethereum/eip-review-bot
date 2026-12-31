@@ -4,6 +4,7 @@ import {
     FileRuleCommentData,
     generateReviewerComment,
 } from "./reviewerComment.js";
+import { getApprovedReviewersForHead } from "./reviews.js";
 import { File, RuleProcessed } from "./types.js";
 import core from "@actions/core";
 import github from "@actions/github";
@@ -422,28 +423,42 @@ async function run() {
             repo: repository.name,
             pull_number,
         });
+        const analyzedHeadSha =
+            prBranchCommitOid === pull_request.head.sha
+                ? prBranchCommitOid
+                : undefined;
+        if (!analyzedHeadSha) {
+            core.warning(
+                `Cloned PR head commit "${prBranchCommitOid}" does not match payload head commit "${pull_request.head.sha}". Not counting approvals for this run.`,
+            );
+        }
+        const approvedReviewers = getApprovedReviewersForHead(
+            reviews,
+            analyzedHeadSha,
+        );
+        const prAuthorLogin = pull_request?.user?.login?.toLowerCase();
+        for (const reviewer of approvedReviewers) {
+            approvedBy.add(reviewer);
+            if (reviewer === prAuthorLogin) {
+                continue;
+            }
+            result = result.map((rule: RuleProcessed): RuleProcessed => {
+                if (rule.reviewers.includes(reviewer)) {
+                    core.info(
+                        `Review by "@${reviewer}" matched rule "${rule.name}"`,
+                    );
+                    rule.min = rule.min - 1;
+                } else {
+                    core.info(
+                        `Review by "@${reviewer}" did not match rule "${rule.name}"`,
+                    );
+                }
+                return rule;
+            });
+        }
         for (const review of reviews) {
             if (review.user?.login) {
-                if (review.state == "APPROVED") {
-                    approvedBy.add(review.user?.login);
-                }
                 result = result.map((rule: RuleProcessed): RuleProcessed => {
-                    if (review.state == "APPROVED") {
-                        if (
-                            rule.reviewers.includes(
-                                review.user?.login?.toLowerCase() as string,
-                            )
-                        ) {
-                            core.info(
-                                `Review by "@${pull_request?.user?.login}" matched rule "${rule.name}"`,
-                            );
-                            rule.min = rule.min - 1;
-                        } else {
-                            core.info(
-                                `Review by "@${pull_request?.user?.login}" did not match rule "${rule.name}"`,
-                            );
-                        }
-                    }
                     if (
                         rule.reviewers.includes(
                             review.user?.login?.toLowerCase() as string,
